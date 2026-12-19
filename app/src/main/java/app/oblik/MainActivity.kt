@@ -34,6 +34,7 @@ import app.oblik.ui.add
 import app.oblik.ui.bars
 import app.oblik.ui.dp
 import app.oblik.ui.dpf
+import app.oblik.ui.confirm
 import app.oblik.ui.edgeToEdge
 import app.oblik.ui.hbox
 import app.oblik.ui.lp
@@ -162,6 +163,17 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (tab != 0) show(0) else super.onBackPressed()
+    }
+
+    /** Довгий тап на операції в списку: підтвердити й видалити. */
+    fun deleteTx(r: app.oblik.data.TxRow) {
+        val sign = if (r.tx.type == app.oblik.data.Type.INCOME) "+" else "−"
+        val what = "$sign${app.oblik.data.Fmt.money(r.tx.amount)} · ${r.categoryName} · ${app.oblik.data.Dates.dayMonth(r.tx.ts)}"
+        confirm("Видалити операцію?", "$what\n\nЦю дію не можна скасувати.") {
+            Db.get(this).deleteTx(r.tx.id)
+            toast("Операцію видалено")
+            screens[tab]?.refresh()
+        }
     }
 
     fun openAdd(id: Long = 0L) {

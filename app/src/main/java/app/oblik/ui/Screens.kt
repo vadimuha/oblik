@@ -160,7 +160,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             rch.add(text("Усі", 13f, C.BLUE, 1).apply { setOnClickListener { show(1) } }, lp(WRAP, WRAP, r = dp(4)))
             val rows = db.txRows(0, Long.MAX_VALUE, null, 5)
             if (rows.isEmpty()) rc.add(emptyText("Натисніть «+», щоб додати першу операцію"))
-            for (row in rows) rc.add(txRow(row) { openAdd(row.tx.id) })
+            for (row in rows) rc.add(txRow(row, { deleteTx(row) }) { openAdd(row.tx.id) })
         }
     }
 
@@ -309,7 +309,8 @@ class AnalyticsScreen(a: MainActivity) : Screen(a) {
             }
 
             val tc = col.add(card(12))
-            tc.add(cardTitle("Операції · ${Dates.monthTitle(first + sel)}"), lp(l = dp(4), b = dp(4)))
+            tc.add(cardTitle("Операції · ${Dates.monthTitle(first + sel)}"), lp(l = dp(4)))
+            tc.add(text("Натисніть, щоб змінити; утримуйте, щоб видалити", 12f, C.HINT), lp(l = dp(4), t = dp(2), b = dp(4)))
             val tr = db.txRows(Dates.start(first + sel), Dates.start(first + sel + 1), scope)
             if (tr.isEmpty()) tc.add(emptyText("Немає операцій"))
             showRows(tc, tr, 0)
@@ -319,7 +320,7 @@ class AnalyticsScreen(a: MainActivity) : Screen(a) {
     /** Додає до 50 операцій, далі — кнопка «Показати ще», що дописує наступні 50 на місці. */
     private fun MainActivity.showRows(box: LinearLayout, rows: List<app.oblik.data.TxRow>, from: Int) {
         val to = minOf(rows.size, from + PAGE)
-        for (i in from until to) box.add(txRow(rows[i]) { openAdd(rows[i].tx.id) })
+        for (i in from until to) box.add(txRow(rows[i], { deleteTx(rows[i]) }) { openAdd(rows[i].tx.id) })
         if (to < rows.size) {
             val left = rows.size - to
             box.add(outlineButton("Показати ще ${minOf(PAGE, left)} · залишилось $left") {}.apply {

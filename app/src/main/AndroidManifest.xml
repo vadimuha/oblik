@@ -21,11 +21,13 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Шторка додавання: окреме завдання, щоб відкриття з плитки не піднімало весь застосунок -->
+        <!-- Шторка додавання: окреме завдання, щоб відкриття з плитки не піднімало весь застосунок.
+             Поки шторка відкрита, вона є в «Останніх» (кнопка ■), щоб після «Додому» до неї
+             можна було повернутися; закрили — картка зникає сама (autoRemoveFromRecents). -->
         <activity
             android:name=".AddTransactionActivity"
+            android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
-            android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/add_label"
             android:taskAffinity=""

@@ -28,8 +28,10 @@ class QuickAddTile : TileService() {
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun open() {
+        // Без CLEAR_TASK: якщо шторку покинули кнопкою «Додому», повторне натискання плитки
+        // повертає її з уже набраною сумою, а не відкриває порожню.
         val i = Intent(this, AddTransactionActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -164,6 +164,17 @@ class Db private constructor(ctx: Context, name: String) : SQLiteOpenHelper(ctx,
         }
     }
 
+    /**
+     * Категорію перевели в інший облік (лише особисті ↔ лише бізнес) — переносимо туди
+     * і всі її операції, щоб звіти й баланси обліків збігалися з категоріями.
+     * Для «Усі» операції лишаються, де були. Повертає кількість перенесених операцій.
+     */
+    fun moveCategoryTx(id: Long, scope: Int): Int {
+        if (scope != Scope.PERSONAL && scope != Scope.BUSINESS) return 0
+        return writableDatabase.update("tx", ContentValues().apply { put("scope", scope) },
+            "category_id=? AND scope<>?", arrayOf("$id", "$scope"))
+    }
+
     fun deleteCategory(id: Long) {
         if (used("category_id", id)) {
             writableDatabase.update("category", ContentValues().apply { put("archived", 1) }, "id=?", arrayOf("$id"))

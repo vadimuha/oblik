@@ -240,10 +240,11 @@ fun Context.progress(frac: Float, color: Int): LinearLayout = hbox {
     add(View(context).apply { background = rounded(color, dpf(3)) }, lp(0, MATCH, frac.coerceIn(0.02f, 1f)))
 }
 
-fun Context.txRow(r: TxRow, onClick: () -> Unit): LinearLayout = hbox {
+fun Context.txRow(r: TxRow, onLong: (() -> Unit)? = null, onClick: () -> Unit): LinearLayout = hbox {
     setPadding(dp(4), dp(8), dp(4), dp(8))
     background = ripple(null, dpf(10))
     setOnClickListener { onClick() }
+    if (onLong != null) setOnLongClickListener { onLong(); true }
     add(catBadge(r.categoryName, r.categoryColor))
     val mid = add(vbox(), lp(0, WRAP, 1f, l = dp(12), r = dp(8)))
     mid.add(text(r.categoryName, 14f, C.TEXT, 1).single())
