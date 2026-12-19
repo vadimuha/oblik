@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Облік</string>
+    <string name="tile_label">Зробити транзакцію</string>
+    <string name="add_label">Додати транзакцію</string>
+</resources>
