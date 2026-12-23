@@ -90,7 +90,7 @@ fun Activity.editCategoryDialog(cat: Category?, presetKind: Int = -1, presetScop
                 val id = db.saveCategory(cat?.id ?: 0L, n, color, kind, scope)
                 if (cat != null && scope != cat.scope) {
                     val moved = db.moveCategoryTx(id, scope)
-                    if (moved > 0) toast("Перенесено в «${if (scope == Scope.BUSINESS) "Бізнес" else "Особисті"}»: $moved ${txWord(moved)}")
+                    if (moved > 0) toast("Перенесено в «${if (scope == Scope.BUSINESS) "Бізнес" else "Особисті"}»: $moved ${Fmt.plural(moved, "операцію", "операції", "операцій")}")
                 }
                 d.dismiss()
                 onDone(id)
@@ -142,15 +142,4 @@ fun Activity.editAccountDialog(acc: Account?, onDone: () -> Unit) {
         }
     }
     d.show()
-}
-
-/** 1 операцію, 2 операції, 5 операцій, 21 операцію, 12 операцій. */
-private fun txWord(n: Int): String {
-    val d = n % 10; val h = n % 100
-    return when {
-        h in 11..14 -> "операцій"
-        d == 1 -> "операцію"
-        d in 2..4 -> "операції"
-        else -> "операцій"
-    }
 }

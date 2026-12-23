@@ -1,5 +1,6 @@
 package app.oblik.ui
 
+import android.app.DatePickerDialog
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
@@ -18,6 +19,7 @@ import app.oblik.data.Dates
 import app.oblik.data.Db
 import app.oblik.data.Fmt
 import app.oblik.data.Scope
+import app.oblik.data.TxRow
 import app.oblik.data.Type
 import java.util.Calendar
 
@@ -38,6 +40,9 @@ abstract class Screen(val act: MainActivity) {
     }
 
     protected abstract fun build()
+
+    /** «Назад» усередині екрана; false — екрану нікуди повертатися. */
+    open fun back(): Boolean = false
 }
 
 // ======================= Головна =======================
@@ -200,16 +205,24 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
 class AnalyticsScreen(a: MainActivity) : Screen(a) {
     private var scope: Int? = null
-    private var year = Dates.nowMonth() / 12
-    private var sel = Dates.nowMonth() % 12
+    private var mode = Dates.MONTH
+    /** Будь-яка мить усередині вибраного періоду; спільна для всіх режимів, тож День ↔ Тиждень ↔ Місяць не губить місце. */
+    private var anchor = System.currentTimeMillis()
+    /** Звідки відкрили день (тиждень, місяць чи рік) — туди повертає «Назад». */
+    private var from: Int? = null
     private var catType = Type.EXPENSE
     private var catYear = false
 
     override fun build() {
+        val today = System.currentTimeMillis()
+        if (anchor > today) anchor = today
         with(act) {
             val db = Db.get(this)
-            val now = Dates.nowMonth()
             col.add(heading("Аналітика"), lp(t = dp(8), b = dp(16)))
+            col.add(
+                Segmented(this, listOf("День", "Тиждень", "Місяць", "Рік")) { mode = it; from = null; refresh() }.apply { select(mode) },
+                lp(b = dp(8)),
+            )
             col.add(
                 Segmented(this, listOf("Усі", "Особисті", "Бізнес")) {
                     scope = if (it == 0) null else it - 1; refresh()
@@ -217,119 +230,252 @@ class AnalyticsScreen(a: MainActivity) : Screen(a) {
                 lp(b = dp(12)),
             )
 
-            val yn = col.add(hbox { gravity = Gravity.CENTER }, lp(b = dp(12)))
-            yn.add(arrowBtn(R.drawable.ic_left, true) { year--; sel = 11; refresh() }, lp(dp(36), dp(36)))
-            yn.add(text("$year", 18f, C.TEXT, 2).apply {
+            val start = Dates.startOf(mode, anchor)
+            val next = Dates.shift(mode, start, 1)
+            val nav = col.add(hbox { gravity = Gravity.CENTER_VERTICAL }, lp(b = dp(12)))
+            nav.add(arrowBtn(R.drawable.ic_left, true) { go(Dates.shift(mode, start, -1)) }.apply { contentDescription = "Попередній період" }, lp(dp(40), dp(40)))
+            // Натискання на назву періоду — календар, щоб перейти до потрібної дати одразу
+            val title = nav.add(hbox {
                 gravity = Gravity.CENTER
-                minWidth = dp(96)
-                setPadding(dp(8), 0, dp(8), 0)
-            }.single(), lp(WRAP, WRAP))
-            yn.add(arrowBtn(R.drawable.ic_right, year < now / 12) {
-                year++; sel = if (year == now / 12) now % 12 else 0; refresh()
-            }, lp(dp(36), dp(36)))
-
-            val first = year * 12
-            val last = if (year == now / 12) now % 12 else 11
-            if (sel > last) sel = last
-            val s = db.monthly(first, 12, scope)
-            val ti = s.inc.sum()
-            val te = s.exp.sum()
-
-            val sumCard = col.add(card(), lp(b = dp(12)))
-            val sr = sumCard.add(hbox())
-            sr.add(summaryCol("Доходи", Fmt.money(ti), C.GREEN), lp(0, WRAP, 1f, r = dp(10)))
-            sr.add(summaryCol("Витрати", Fmt.money(te), C.RED), lp(0, WRAP, 1f, r = dp(10)))
-            sr.add(summaryCol("Різниця", Fmt.money(ti - te, sign = true), if (ti - te < 0) C.RED else C.TEXT), lp(0, WRAP, 1f))
-
-            val bc = col.add(card(), lp(b = dp(12)))
-            bc.add(cardTitle("Доходи та витрати"))
-            bc.add(BarChart(this).apply {
-                set(Dates.SHORT.toList(), s.inc, s.exp, sel)
-                onSelect = { if (it <= last) { sel = it; refresh() } }
-            }, lp(MATCH, dp(160), t = dp(12)))
-
-            // Розбір по категоріях
-            val cc = col.add(card(), lp(b = dp(12)))
-            cc.add(cardTitle("По категоріях"))
-            cc.add(Segmented(this, listOf("Витрати", "Доходи"), small = true) {
-                catType = if (it == 0) Type.EXPENSE else Type.INCOME; refresh()
-            }.apply { select(if (catType == Type.EXPENSE) 0 else 1) }, lp(t = dp(12)))
-            val cp = cc.add(hbox(), lp(t = dp(8)))
-            cp.add(text(if (catYear) "За $year рік" else Dates.monthTitle(first + sel), 13f, C.TEXT2), lp(0, WRAP, 1f, r = dp(8)))
-            cp.add(Segmented(this, listOf("Місяць", "Рік"), small = true) { catYear = it == 1; refresh() }
-                .apply { select(if (catYear) 1 else 0) })
-            val cFrom = Dates.start(if (catYear) first else first + sel)
-            val cTo = Dates.start(if (catYear) first + 12 else first + sel + 1)
-            val cats = db.byCategory(cFrom, cTo, scope, catType)
-            if (cats.isEmpty()) {
-                cc.add(emptyText(if (catType == Type.EXPENSE) "Витрат за цей період немає" else "Доходів за цей період немає"))
-            } else {
-                val sum = cats.sumOf { it.sum }
-                // Частки менше 3% на діаграмі зливаються в сірий сектор «Інше» — інакше це невидимі смужки
-                val small = cats.filter { it.sum * 100 < sum * 3 }
-                val merge = small.size >= 2
-                val big = if (merge) cats - small.toSet() else cats
-                cc.add(PieChart(this).apply {
-                    set(big.map { PieChart.Item(it.sum, it.cat.color) } +
-                        (if (merge) listOf(PieChart.Item(small.sumOf { it.sum }, OTHER)) else emptyList()))
-                }, lp(t = dp(16), b = dp(8)))
-                // Легенда: колір на діаграмі · категорія · сума · частка
-                for (cs in cats) {
-                    val r = cc.add(hbox(), lp(t = dp(10)))
-                    r.add(dot(if (merge && cs in small) OTHER else cs.cat.color), lp(dp(10), dp(10)))
-                    r.add(text(cs.cat.name, 14f, C.TEXT).single(), lp(0, WRAP, 1f, l = dp(10), r = dp(8)))
-                    r.add(text(Fmt.money(cs.sum), 14f, C.TEXT, 1))
-                    r.add(text(pct(cs.sum, sum), 13f, C.TEXT2).apply { gravity = Gravity.END; minWidth = dp(40) }.single(), lp(WRAP, WRAP, l = dp(8)))
+                minimumHeight = dp(40)
+                if (mode != Dates.YEAR) {
+                    background = ripple(null, dpf(10))
+                    setOnClickListener { pickDate() }
+                    add(iconView(R.drawable.ic_calendar, C.TEXT2), lp(dp(18), dp(18), r = dp(8)))
                 }
-                if (merge) cc.add(text("Сірим на діаграмі — «Інше»: категорії з часткою менше 3%", 12f, C.HINT), lp(t = dp(8)))
-                cc.add(View(this).apply { setBackgroundColor(C.STROKE) }, lp(MATCH, dp(1), t = dp(12)))
-                val tr0 = cc.add(hbox(), lp(t = dp(10)))
-                tr0.add(text("Разом", 14f, C.TEXT, 2), lp(0, WRAP, 1f))
-                tr0.add(text(Fmt.money(sum), 14f, C.TEXT, 2), lp(WRAP, WRAP, r = dp(48)))
-            }
+            }, lp(0, WRAP, 1f))
+            title.add(fit(Dates.periodTitle(mode, start), 17f, C.TEXT, 2), lp(WRAP, WRAP))
+            nav.add(arrowBtn(R.drawable.ic_right, next <= today) { go(next) }.apply { contentDescription = "Наступний період" }, lp(dp(40), dp(40)))
 
-            val tb = col.add(card(10), lp(b = dp(12)))
-            tb.add(cardTitle("Помісячний розбір"), lp(l = dp(6), b = dp(6)))
-            // Колонки за шириною вмісту; якщо не вміщаються — таблиця гортається вбік, суми не обрізаються
-            val table = TableLayout(this).apply { isStretchAllColumns = true }
-            tb.add(HorizontalScrollView(this).apply {
-                isFillViewport = true
-                isHorizontalScrollBarEnabled = false
-                isHorizontalFadingEdgeEnabled = true // край тьмяніє — видно, що таблиця гортається
-                setFadingEdgeLength(dp(24))
-                addView(table)
-            })
-            table.addView(tableRow("Місяць", "Доходи", "Витрати", "Різниця", header = true))
-            for (m in 0..last) {
-                val net = s.inc[m] - s.exp[m]
-                val row = tableRow(Dates.MONTHS[m], Fmt.money(s.inc[m]), Fmt.money(s.exp[m]), Fmt.money(net, sign = true), net = net)
-                row.background = if (m == sel) rounded(C.SEG, dpf(8)) else ripple(null, dpf(8))
-                row.setOnClickListener { sel = m; refresh() }
-                table.addView(row)
-            }
-
-            val tc = col.add(card(12))
-            tc.add(cardTitle("Операції · ${Dates.monthTitle(first + sel)}"), lp(l = dp(4)))
-            tc.add(text("Натисніть, щоб змінити; утримуйте, щоб видалити", 12f, C.HINT), lp(l = dp(4), t = dp(2), b = dp(4)))
-            val tr = db.txRows(Dates.start(first + sel), Dates.start(first + sel + 1), scope)
-            if (tr.isEmpty()) tc.add(emptyText("Немає операцій"))
-            showRows(tc, tr, 0)
+            if (mode == Dates.YEAR) buildYear(db) else buildPeriod(db, start, next, today)
         }
     }
 
+    /** Перейти до періоду, що починається в [ts]; якщо це поточний період — стати на сьогодні. */
+    private fun go(ts: Long) {
+        val now = System.currentTimeMillis()
+        anchor = if (Dates.startOf(mode, now) == Dates.startOf(mode, ts)) now else ts
+        refresh()
+    }
+
+    override fun back(): Boolean {
+        mode = from ?: return false
+        from = null
+        refresh()
+        view.scrollTo(0, 0)
+        return true
+    }
+
+    private fun openDay(ts: Long) {
+        from = mode
+        mode = Dates.DAY
+        anchor = ts
+        refresh()
+        view.scrollTo(0, 0)
+    }
+
+    private fun pickDate() {
+        val c = Calendar.getInstance().apply { timeInMillis = anchor }
+        DatePickerDialog(act, { _, y, m, d ->
+            c.set(y, m, d)
+            go(c.timeInMillis)
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply {
+            datePicker.maxDate = System.currentTimeMillis()
+        }.show()
+    }
+
+    // ---------- День / Тиждень / Місяць ----------
+
+    private fun buildPeriod(db: Db, start: Long, end: Long, today: Long) = with(act) {
+        val rows = db.txRows(start, end, scope)
+        val t = db.totals(start, end, scope)
+        val sumCard = summaryCard(t.income, t.expense)
+        if (rows.isNotEmpty()) {
+            var info = "${rows.size} ${Fmt.plural(rows.size, "операція", "операції", "операцій")}"
+            if (mode != Dates.DAY && t.expense > 0) {
+                // Ділимо на дні, що вже минули (разом із сьогоднішнім), а не на весь період
+                var days = 0
+                var d = start
+                while (d < end && d <= today) { days++; d = Dates.shift(Dates.DAY, d, 1) }
+                info += " · ≈ ${Fmt.money(t.expense / days.coerceAtLeast(1), false)} витрат на день"
+            }
+            sumCard.add(text(info, 12f, C.TEXT2), lp(t = dp(12)))
+        }
+
+        if (mode != Dates.DAY && rows.isNotEmpty()) {
+            val b = ArrayList<Long>()
+            var d = start
+            while (d < end) { b += d; d = Dates.shift(Dates.DAY, d, 1) }
+            b += end
+            val s = db.series(b.toLongArray(), scope)
+            val n = b.size - 1
+            val bc = col.add(card(), lp(b = dp(12)))
+            bc.add(cardTitle("По днях"))
+            bc.add(text("Натисніть на день, щоб відкрити його", 12f, C.HINT), lp(t = dp(2)))
+            bc.add(BarChart(this).apply {
+                val labels = List(n) { if (mode == Dates.WEEK) Dates.WEEKDAYS_SHORT[it] else "${it + 1}" }
+                set(labels, s.inc, s.exp, b.indexOf(Dates.startOf(Dates.DAY, today)))
+                onSelect = { if (b[it] <= today) openDay(b[it]) }
+            }, lp(MATCH, dp(160), t = dp(12)))
+        }
+
+        // За день операцій небагато — вони важливіші за діаграму
+        if (mode == Dates.DAY) operationsCard("Операції", rows, byDay = false)
+        if (rows.isNotEmpty()) categoryCard(db, start, end, null)
+        if (mode != Dates.DAY) operationsCard("Операції", rows, byDay = true)
+    }
+
+    // ---------- Рік ----------
+
+    private fun buildYear(db: Db) = with(act) {
+        val now = Dates.nowMonth()
+        val m0 = Dates.monthOf(anchor)
+        val first = m0 / 12 * 12
+        val sel = m0 % 12
+        val last = if (first == now / 12 * 12) now % 12 else 11
+        fun select(m: Int) {
+            anchor = if (first + m == now) System.currentTimeMillis() else Dates.start(first + m)
+            refresh()
+        }
+        val s = db.monthly(first, 12, scope)
+        summaryCard(s.inc.sum(), s.exp.sum())
+
+        val bc = col.add(card(), lp(b = dp(12)))
+        bc.add(cardTitle("Доходи та витрати"))
+        bc.add(BarChart(this).apply {
+            set(Dates.SHORT.toList(), s.inc, s.exp, sel)
+            onSelect = { if (it <= last) select(it) }
+        }, lp(MATCH, dp(160), t = dp(12)))
+
+        if (catYear) categoryCard(db, Dates.start(first), Dates.start(first + 12), "За ${first / 12} рік")
+        else categoryCard(db, Dates.start(m0), Dates.start(m0 + 1), Dates.monthTitle(m0))
+
+        val tb = col.add(card(10), lp(b = dp(12)))
+        tb.add(cardTitle("Помісячний розбір"), lp(l = dp(6), b = dp(6)))
+        // Колонки за шириною вмісту; якщо не вміщаються — таблиця гортається вбік, суми не обрізаються
+        val table = TableLayout(this).apply { isStretchAllColumns = true }
+        tb.add(HorizontalScrollView(this).apply {
+            isFillViewport = true
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true // край тьмяніє — видно, що таблиця гортається
+            setFadingEdgeLength(dp(24))
+            addView(table)
+        })
+        table.addView(tableRow("Місяць", "Доходи", "Витрати", "Різниця", header = true))
+        for (m in 0..last) {
+            val net = s.inc[m] - s.exp[m]
+            val row = tableRow(Dates.MONTHS[m], Fmt.money(s.inc[m]), Fmt.money(s.exp[m]), Fmt.money(net, sign = true), net = net)
+            row.background = if (m == sel) rounded(C.SEG, dpf(8)) else ripple(null, dpf(8))
+            row.setOnClickListener { select(m) }
+            table.addView(row)
+        }
+
+        operationsCard("Операції · ${Dates.monthTitle(m0)}", db.txRows(Dates.start(m0), Dates.start(m0 + 1), scope), byDay = true)
+    }
+
+    // ---------- Спільні картки ----------
+
+    private fun summaryCard(inc: Long, exp: Long): LinearLayout = with(act) {
+        val c = col.add(card(), lp(b = dp(12)))
+        val r = c.add(hbox())
+        r.add(summaryCol("Доходи", Fmt.money(inc), C.GREEN), lp(0, WRAP, 1f, r = dp(10)))
+        r.add(summaryCol("Витрати", Fmt.money(exp), C.RED), lp(0, WRAP, 1f, r = dp(10)))
+        r.add(summaryCol("Різниця", Fmt.money(inc - exp, sign = true), if (inc - exp < 0) C.RED else C.TEXT), lp(0, WRAP, 1f))
+        c
+    }
+
+    /** Кругова діаграма й легенда. [yearLabel] — лише в режимі «Рік»: підпис і перемикач Місяць/Рік. */
+    private fun categoryCard(db: Db, from: Long, to: Long, yearLabel: String?) = with(act) {
+        val cc = col.add(card(), lp(b = dp(12)))
+        cc.add(cardTitle("По категоріях"))
+        cc.add(Segmented(this, listOf("Витрати", "Доходи"), small = true) {
+            catType = if (it == 0) Type.EXPENSE else Type.INCOME; refresh()
+        }.apply { select(if (catType == Type.EXPENSE) 0 else 1) }, lp(t = dp(12)))
+        if (yearLabel != null) {
+            val cp = cc.add(hbox(), lp(t = dp(8)))
+            cp.add(text(yearLabel, 13f, C.TEXT2), lp(0, WRAP, 1f, r = dp(8)))
+            cp.add(Segmented(this, listOf("Місяць", "Рік"), small = true) { catYear = it == 1; refresh() }
+                .apply { select(if (catYear) 1 else 0) })
+        }
+        val cats = db.byCategory(from, to, scope, catType)
+        if (cats.isEmpty()) {
+            cc.add(emptyText(if (catType == Type.EXPENSE) "Витрат за цей період немає" else "Доходів за цей період немає"))
+            return@with
+        }
+        val sum = cats.sumOf { it.sum }
+        // Частки менше 3% на діаграмі зливаються в сірий сектор «Інше» — інакше це невидимі смужки
+        val small = cats.filter { it.sum * 100 < sum * 3 }
+        val merge = small.size >= 2
+        val big = if (merge) cats - small.toSet() else cats
+        cc.add(PieChart(this).apply {
+            set(big.map { PieChart.Item(it.sum, it.cat.color) } +
+                (if (merge) listOf(PieChart.Item(small.sumOf { it.sum }, OTHER)) else emptyList()))
+        }, lp(t = dp(16), b = dp(8)))
+        // Легенда: колір на діаграмі · категорія · сума · частка
+        for (cs in cats) {
+            val r = cc.add(hbox(), lp(t = dp(10)))
+            r.add(dot(if (merge && cs in small) OTHER else cs.cat.color), lp(dp(10), dp(10)))
+            r.add(text(cs.cat.name, 14f, C.TEXT).single(), lp(0, WRAP, 1f, l = dp(10), r = dp(8)))
+            r.add(text(Fmt.money(cs.sum), 14f, C.TEXT, 1))
+            r.add(text(pct(cs.sum, sum), 13f, C.TEXT2).apply { gravity = Gravity.END; minWidth = dp(40) }.single(), lp(WRAP, WRAP, l = dp(8)))
+        }
+        if (merge) cc.add(text("Сірим на діаграмі — «Інше»: категорії з часткою менше 3%", 12f, C.HINT), lp(t = dp(8)))
+        cc.add(View(this).apply { setBackgroundColor(C.STROKE) }, lp(MATCH, dp(1), t = dp(12)))
+        val tr = cc.add(hbox(), lp(t = dp(10)))
+        tr.add(text("Разом", 14f, C.TEXT, 2), lp(0, WRAP, 1f))
+        tr.add(text(Fmt.money(sum), 14f, C.TEXT, 2), lp(WRAP, WRAP, r = dp(48)))
+    }
+
+    /** Список операцій; [byDay] — із заголовком і підсумком кожного дня (натискання відкриває день). */
+    private fun operationsCard(title: String, rows: List<TxRow>, byDay: Boolean) = with(act) {
+        val c = col.add(card(12), lp(b = dp(12)))
+        c.add(cardTitle(title), lp(l = dp(4)))
+        if (rows.isEmpty()) {
+            c.add(emptyText("Немає операцій"))
+            return@with
+        }
+        c.add(text("Натисніть, щоб змінити; утримуйте, щоб видалити", 12f, C.HINT), lp(l = dp(4), t = dp(2), b = dp(4)))
+        // Підсумок дня рахуємо за всіма його операціями, навіть якщо частина ще за кнопкою «Показати ще»
+        val nets = if (byDay) LinkedHashMap<Long, Long>().also { m ->
+            for (r in rows) {
+                val k = Dates.startOf(Dates.DAY, r.tx.ts)
+                m[k] = (m[k] ?: 0L) + if (r.tx.type == Type.INCOME) r.tx.amount else -r.tx.amount
+            }
+        } else null
+        showRows(c, rows, 0, nets)
+    }
+
     /** Додає до 50 операцій, далі — кнопка «Показати ще», що дописує наступні 50 на місці. */
-    private fun MainActivity.showRows(box: LinearLayout, rows: List<app.oblik.data.TxRow>, from: Int) {
+    private fun MainActivity.showRows(box: LinearLayout, rows: List<TxRow>, from: Int, nets: Map<Long, Long>?) {
         val to = minOf(rows.size, from + PAGE)
-        for (i in from until to) box.add(txRow(rows[i], { deleteTx(rows[i]) }) { openAdd(rows[i].tx.id) })
+        var prev = if (from > 0) Dates.startOf(Dates.DAY, rows[from - 1].tx.ts) else Long.MIN_VALUE
+        for (i in from until to) {
+            val row = rows[i]
+            if (nets != null) {
+                val day = Dates.startOf(Dates.DAY, row.tx.ts)
+                if (day != prev) box.add(dayHeader(day, nets[day] ?: 0L), lp(t = dp(if (i == 0) 4 else 10)))
+                prev = day
+            }
+            box.add(txRow(row, { deleteTx(row) }) { openAdd(row.tx.id) })
+        }
         if (to < rows.size) {
             val left = rows.size - to
             box.add(outlineButton("Показати ще ${minOf(PAGE, left)} · залишилось $left") {}.apply {
                 setOnClickListener {
                     box.removeView(this)
-                    showRows(box, rows, to)
+                    showRows(box, rows, to, nets)
                 }
             }, lp(t = dp(8), l = dp(4), r = dp(4), b = dp(4)))
         }
+    }
+
+    private fun Context.dayHeader(day: Long, net: Long): LinearLayout = hbox {
+        gravity = Gravity.CENTER_VERTICAL
+        background = ripple(rounded(C.BG, dpf(8)), dpf(8))
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        add(text(Dates.dayTitle(day), 13f, C.TEXT2, 1).single(), lp(0, WRAP, 1f, r = dp(8)))
+        add(text(Fmt.money(net, sign = true), 13f, if (net < 0) C.RED else if (net > 0) C.GREEN else C.TEXT2, 1))
+        setOnClickListener { openDay(day) }
     }
 
     private fun Context.summaryCol(label: String, value: String, color: Int) = vbox {

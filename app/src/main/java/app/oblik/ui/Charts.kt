@@ -123,7 +123,7 @@ class LineChart(ctx: Context) : View(ctx) {
     }
 }
 
-/** Стовпчики по місяцях; натискання вибирає місяць. */
+/** Стовпчики по місяцях або днях; [set] виділяє один із них, натискання — [onSelect]. */
 class BarChart(ctx: Context) : View(ctx) {
     var onSelect: ((Int) -> Unit)? = null
     private val d = ctx.resources.displayMetrics.density
@@ -168,7 +168,7 @@ class BarChart(ctx: Context) : View(ctx) {
             val cx = left + gw * (i + 0.5f)
             bar(c, cx - gap / 2 - bw, cx - gap / 2, bottom - h(a[i], mx, bottom - top), bottom, pa)
             bar(c, cx + gap / 2, cx + gap / 2 + bw, bottom - h(b[i], mx, bottom - top), bottom, pb)
-            // Обраний місяць підписаний завжди; решта — через step, щоб не злипались з ним і між собою
+            // Виділений стовпчик підписаний завжди; решта — через step, щоб не злипались з ним і між собою
             if (i != sel && (i % step != 0 || (sel >= 0 && kotlin.math.abs(i - sel) < step))) continue
             label.color = if (i == sel) C.TEXT else C.TEXT2
             label.typeface = if (i == sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT

@@ -284,12 +284,13 @@ class Segmented(
             val res = icons?.getOrNull(i)
             val iv = if (res != null) ImageView(ctx).apply { setImageResource(res) } else null
             if (iv != null) item.addView(iv, LayoutParams(ctx.dp(16), ctx.dp(16)).apply { rightMargin = ctx.dp(6) })
-            val tv = TextView(ctx).apply {
+            // Великий: рівні частки ширини, тож довгий підпис («Тиждень») зменшується, а не обрізається
+            val tv = if (small) TextView(ctx).apply {
                 text = s
-                textSize = if (small) 12f else 14f
+                textSize = 12f
                 typeface = MEDIUM
                 setSingleLine(true)
-            }
+            } else ctx.fit(s, 14f, C.TEXT, 1)
             item.addView(tv)
             if (small) {
                 item.setPadding(ctx.dp(10), ctx.dp(4), ctx.dp(10), ctx.dp(4))
@@ -298,6 +299,12 @@ class Segmented(
                 addView(item, LayoutParams(0, ctx.dp(38), 1f))
             }
             items += item; tvs += tv; ivs += iv
+        }
+        // Усі підписи — одного розміру: найменшого з тих, що вміщаються
+        if (!small) addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val f = tvs.filterIsInstance<FitText>()
+            val m = f.minOfOrNull { it.fitted } ?: 0f
+            if (m > 0f) post { f.forEach { it.cap = m } }
         }
         select(0)
     }

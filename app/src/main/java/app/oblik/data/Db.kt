@@ -226,8 +226,12 @@ class Db private constructor(ctx: Context, name: String) : SQLiteOpenHelper(ctx,
     ).use { it.moveToFirst(); Totals(it.getLong(0), it.getLong(1)) }
 
     /** Доходи/витрати по місяцях, починаючи з [fromMonth] (рік*12+місяць), [count] місяців. */
-    fun monthly(fromMonth: Int, count: Int, scope: Int?): Series {
-        val bounds = LongArray(count + 1) { Dates.start(fromMonth + it) }
+    fun monthly(fromMonth: Int, count: Int, scope: Int?): Series =
+        series(LongArray(count + 1) { Dates.start(fromMonth + it) }, scope)
+
+    /** Доходи/витрати по проміжках [bounds[i], bounds[i+1]) — дні або місяці. */
+    fun series(bounds: LongArray, scope: Int?): Series {
+        val count = bounds.size - 1
         val inc = LongArray(count)
         val exp = LongArray(count)
         rd("SELECT t.ts,t.type,t.amount FROM tx t WHERE t.ts>=? AND t.ts<?${scopeSql(scope)}", bounds[0], bounds[count]).use { c ->

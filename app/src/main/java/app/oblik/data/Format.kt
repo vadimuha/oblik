@@ -33,6 +33,17 @@ object Fmt {
         return (if (kop < 0) "-" else "") + (a / 100) + (if (f == 0L) "" else "," + (if (f < 10) "0$f" else "$f"))
     }
 
+    /** Українська множина: plural(n, "операція", "операції", "операцій"). */
+    fun plural(n: Int, one: String, few: String, many: String): String {
+        val d = n % 10
+        return when {
+            n % 100 in 11..14 -> many
+            d == 1 -> one
+            d in 2..4 -> few
+            else -> many
+        }
+    }
+
     /** Розбирає «1 500,5» / «1500.50» у копійки; null — якщо некоректно. */
     fun parse(s: CharSequence): Long? {
         val t = s.toString().replace("\u00A0", "").replace(" ", "").replace(',', '.').replace('−', '-')
@@ -61,6 +72,55 @@ object Dates {
         c.clear()
         c.set(m / 12, m % 12, 1)
         return c.timeInMillis
+    }
+
+    // ---------- Періоди: день, тиждень (з понеділка), місяць, рік ----------
+
+    const val DAY = 0
+    const val WEEK = 1
+    const val MONTH = 2
+    const val YEAR = 3
+    private val WEEKDAYS = arrayOf("Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота", "Неділя")
+    val WEEKDAYS_SHORT = arrayOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд")
+
+    /** 0 — понеділок … 6 — неділя, незалежно від мови телефону. */
+    private fun weekday(c: Calendar) = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7
+
+    fun monthOf(ts: Long): Int = cal(ts).let { it.get(Calendar.YEAR) * 12 + it.get(Calendar.MONTH) }
+
+    /** Опівночі першого дня періоду [mode], у який потрапляє [ts]. */
+    fun startOf(mode: Int, ts: Long): Long {
+        val s = cal(ts)
+        val c = Calendar.getInstance()
+        c.clear()
+        c.set(s.get(Calendar.YEAR), if (mode == YEAR) 0 else s.get(Calendar.MONTH), if (mode >= MONTH) 1 else s.get(Calendar.DAY_OF_MONTH))
+        if (mode == WEEK) c.add(Calendar.DAY_OF_YEAR, -weekday(c))
+        return c.timeInMillis
+    }
+
+    /** Початок періоду через [n] періодів. Через Calendar, а не +24 год: доба переведення годинника — 23 або 25 год. */
+    fun shift(mode: Int, start: Long, n: Int): Long = cal(start).apply {
+        when (mode) {
+            DAY -> add(Calendar.DAY_OF_YEAR, n)
+            WEEK -> add(Calendar.DAY_OF_YEAR, 7 * n)
+            MONTH -> add(Calendar.MONTH, n)
+            else -> add(Calendar.YEAR, n)
+        }
+    }.timeInMillis
+
+    /** «Сьогодні, 23 грудня» · «Понеділок, 21 грудня». */
+    fun dayTitle(ts: Long) = "${relative(ts) ?: WEEKDAYS[weekday(cal(ts))]}, ${dayMonth(ts)}"
+
+    /** «Сьогодні, 23 грудня» · «21–27 грудня» · «30 листопада – 6 грудня» · «Грудень 2026» · «2026». */
+    fun periodTitle(mode: Int, start: Long): String = when (mode) {
+        DAY -> dayTitle(start)
+        WEEK -> {
+            val end = shift(DAY, start, 6)
+            if (monthOf(start) == monthOf(end)) "${cal(start).get(Calendar.DAY_OF_MONTH)}–${dayMonth(end)}"
+            else "${dayMonth(start)} – ${dayMonth(end)}"
+        }
+        MONTH -> monthTitle(monthOf(start))
+        else -> "${monthOf(start) / 12}"
     }
 
     fun monthTitle(m: Int) = "${MONTHS[m % 12]} ${m / 12}"

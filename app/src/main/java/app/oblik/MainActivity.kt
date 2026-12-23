@@ -146,12 +146,16 @@ class MainActivity : Activity() {
         updateBack()
     }
 
-    /** «Назад» з будь-якої вкладки повертає на Головну. */
+    /** «Назад»: спершу всередині екрана (день → тиждень/місяць), далі — на Головну. */
+    private fun goBack() {
+        if (screens[tab]?.back() != true) show(0)
+    }
+
     private fun updateBack() {
         if (Build.VERSION.SDK_INT < 33) return
         val cb = backCb as OnBackInvokedCallback?
         if (tab != 0 && cb == null) {
-            val n = OnBackInvokedCallback { show(0) }
+            val n = OnBackInvokedCallback { goBack() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, n)
             backCb = n
         } else if (tab == 0 && cb != null) {
@@ -162,7 +166,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (tab != 0) show(0) else super.onBackPressed()
+        if (tab != 0) goBack() else super.onBackPressed()
     }
 
     /** Довгий тап на операції в списку: підтвердити й видалити. */
